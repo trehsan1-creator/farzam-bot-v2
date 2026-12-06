@@ -48,7 +48,9 @@ Production: set `WEBHOOK_URL` to `https://<host>/telegram/webhook` and a non-emp
 
 Local dev: set `POLLING=true` and no `WEBHOOK_URL`. Never run both.
 
-Only messages from active, authenticated employees are stored as events. Unknown senders, `/start`/`/menu` commands and first-login access codes are not persisted. A separate minimal update-receipt table stores only Telegram update IDs/timestamps for deduplication and polling recovery. Each event includes trusted `authorized_name` and `authorized_role` fields.\n\nMessages from one sender inside `GROUP_WINDOW_SECONDS` (default 180)
+Only messages from active, authenticated employees are stored as events. Unknown senders, `/start`/`/menu` commands and first-login access codes are not persisted. A separate minimal update-receipt table stores only Telegram update IDs/timestamps for deduplication and polling recovery. Each event includes trusted `authorized_name` and `authorized_role` fields.
+
+Messages from one sender inside `GROUP_WINDOW_SECONDS` (default 180)
 are grouped into one event. Voice is transcribed in Persian with
 faster-whisper when a whisper python is available (default
 `~/workspace/venvs/whisper/bin/python`, small model, language fa);
