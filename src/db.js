@@ -54,6 +54,11 @@ CREATE TABLE IF NOT EXISTS employees (
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS used_access_codes (
+  code_hash TEXT PRIMARY KEY,
+  telegram_user_id INTEGER NOT NULL,
+  used_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS deliveries (
   id TEXT PRIMARY KEY,
   event_id TEXT,
@@ -100,5 +105,10 @@ function getEvent(id) {
   return publicEvent(db.prepare('SELECT * FROM events WHERE id = ?').get(id));
 }
 function newId() { return randomUUID(); }
+function claimAccessCode(codeHash, telegramUserId) {
+  const result = db.prepare('INSERT OR IGNORE INTO used_access_codes (code_hash, telegram_user_id) VALUES (?,?)')
+    .run(String(codeHash), Number(telegramUserId));
+  return Number(result.changes || 0) === 1;
+}
 
-module.exports = { db, audit, parseJson, publicEvent, listEvents, getEvent, newId };
+module.exports = { db, audit, parseJson, publicEvent, listEvents, getEvent, newId, claimAccessCode };
