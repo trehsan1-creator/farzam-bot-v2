@@ -38,5 +38,6 @@ const config = {
 if (!config.telegramToken) console.warn('[config] TELEGRAM_BOT_TOKEN is not set — Telegram calls will fail until it is set in .env');
 if (!config.pipApiKey) console.warn('[config] PIP_BOT_API_KEY is not set — /api/pip/* will return 503 until it is set in .env');
 if (config.polling && config.webhookUrl) console.warn('[config] POLLING and WEBHOOK_URL are both set — webhook wins, polling is disabled');
+if (config.webhookUrl && !config.webhookSecret) console.warn('[config] WEBHOOK_URL requires TELEGRAM_WEBHOOK_SECRET; webhook registration and intake will fail closed');
 
 module.exports = config;
