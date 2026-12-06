@@ -58,11 +58,18 @@ router.post('/send', async (req, res) => {
   const b = req.body || {};
   if (!Number.isFinite(chatId) || chatId === 0) return res.status(400).json({ error: 'chat_id must be a numeric Telegram chat id, not a username' });
   if (!text) return res.status(400).json({ error: 'text is required' });
+  if (text.length > 4096) return res.status(400).json({ error: 'text exceeds Telegram message limit' });
   if (b.reply_markup !== undefined && (typeof b.reply_markup !== 'object' || Array.isArray(b.reply_markup))) return res.status(400).json({ error: 'reply_markup must be a Telegram keyboard object' });
+
+  // Pip may send only to a currently authorized employee chat.
+  const recipient = db.prepare(
+    'SELECT telegram_user_id FROM employees WHERE chat_id = ? AND active = 1 LIMIT 1'
+  ).get(chatId);
+  if (!recipient) return res.status(403).json({ error: 'recipient is not an active authorized employee' });
+
   const deliveryId = newId();
   const textHash = crypto.createHash('sha256').update(`${chatId}:${text}`).digest('hex');
   const attemptedAt = new Date().toISOString();
-  // One retry, then failed. Never retried blindly.
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
       const options = {};
@@ -96,8 +103,6 @@ router.post('/employees', (req, res) => {
   if (!Number.isFinite(userId) || userId === 0) return res.status(400).json({ error: 'telegram_user_id must be numeric' });
   if (!b.name) return res.status(400).json({ error: 'name is required' });
   let slug = String(b.slug || b.name).toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  // Persian names have no Latin letters, so a cleaned slug can come out
-  // empty — fall back to the Telegram id instead of a slug of dashes.
   if (!slug) slug = `user-${userId}`;
   db.prepare(
     `INSERT INTO employees (telegram_user_id, name, slug, role, chat_id, active)

@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS events (
   telegram_user_id INTEGER,
   username TEXT,
   sender_name TEXT,
+  authorized_name TEXT,
+  authorized_role TEXT,
   kind TEXT NOT NULL DEFAULT 'text',
   raw_text TEXT,
   caption TEXT,
@@ -50,4 +52,15 @@ CREATE TABLE IF NOT EXISTS audit_log (
   entity TEXT,
   entity_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Processed update receipts contain IDs/timestamps only, never message content.
+CREATE TABLE IF NOT EXISTS processed_updates (
+  telegram_update_id INTEGER PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'processing',
+  processed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS bot_state (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
 );

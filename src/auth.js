@@ -10,10 +10,8 @@ function requirePip(req, res, next) {
   return next();
 }
 function requireWebhookSecret(req, res, next) {
-  if (!config.webhookSecret) {
-    console.warn('[auth] TELEGRAM_WEBHOOK_SECRET is not set — webhook calls are not verified');
-    return next();
-  }
+  // Fail closed: a configured webhook without a secret is not accepted.
+  if (!config.webhookSecret) return res.status(503).json({ ok: false, error: 'TELEGRAM_WEBHOOK_SECRET is not configured' });
   if (req.headers['x-telegram-bot-api-secret-token'] !== config.webhookSecret) {
     return res.status(401).json({ ok: false, error: 'webhook secret is wrong' });
   }

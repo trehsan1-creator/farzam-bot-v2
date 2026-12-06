@@ -1,7 +1,6 @@
 'use strict';
-// Normalize one Telegram update into one event row. The bot stores raw
-// text only — it never extracts an amount, a category, or a finance
-// decision. Those are Pip's job, through the Pip API.
+// Normalize one authenticated Telegram update into one event row.
+// Unknown senders and first-login access codes must never reach this handler.
 const { db, newId, publicEvent } = require('../db');
 const { findOpenGroup, newGroup } = require('./grouping');
 const { todayJalali, timeTehran } = require('../dates');
@@ -31,12 +30,19 @@ function extractMessage(update) {
   };
 }
 
-async function handleUpdate(update) {
+async function handleUpdate(update, authorizedEmployee) {
+  if (!authorizedEmployee || Number(authorizedEmployee.active) === 0) {
+    return { ok: false, error: 'authenticated employee required' };
+  }
   if (!update || typeof update.update_id !== 'number') return { ok: false, error: 'invalid update' };
   const m = extractMessage(update);
-  // Idempotency: a re-delivered update_id is ignored, never a second event.
+  if (!m.chatId || !m.userId) return { ok: false, error: 'message sender is incomplete' };
+
+  // Idempotency: the update receipt table also covers commands and rejected
+  // senders, while this unique key protects event creation itself.
   const dup = db.prepare('SELECT id FROM events WHERE telegram_update_id = ?').get(m.updateId);
   if (dup) return { ok: true, duplicate: true, event_id: dup.id };
+
   const now = new Date();
   const receivedAt = now.toISOString();
   const groupId = findOpenGroup(m.userId, receivedAt) || newGroup();
@@ -58,16 +64,21 @@ async function handleUpdate(update) {
   } else {
     eventId = newId();
     db.prepare(
-      `INSERT INTO events (id, telegram_update_id, group_id, telegram_chat_id, telegram_user_id, username, sender_name, kind, raw_text, caption, files, message_ids, flags, status, received_at_iso, date_shamsi, time_tehran)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      `INSERT INTO events (
+        id, telegram_update_id, group_id, telegram_chat_id, telegram_user_id,
+        username, sender_name, authorized_name, authorized_role, kind, raw_text,
+        caption, files, message_ids, flags, status, received_at_iso, date_shamsi, time_tehran
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).run(
-      eventId, m.updateId, groupId, m.chatId, m.userId, m.username, m.senderName, m.kind,
-      m.text || m.caption, m.caption, '[]', JSON.stringify(m.messageId ? [m.messageId] : []),
+      eventId, m.updateId, groupId, m.chatId, m.userId, m.username, m.senderName,
+      authorizedEmployee.name || m.senderName || 'کاربر مجاز',
+      authorizedEmployee.role || 'employee',
+      m.kind, m.text || m.caption, m.caption, '[]',
+      JSON.stringify(m.messageId ? [m.messageId] : []),
       JSON.stringify(flags), 'new', receivedAt, todayJalali(now), timeTehran(now)
     );
   }
-  // Files and transcription run in the background, after the event exists,
-  // so a slow download never blocks the webhook ack.
+  // Files and transcription run in the background, after the event exists.
   if (m.fileId) {
     setImmediate(async () => {
       try {
@@ -81,11 +92,11 @@ async function handleUpdate(update) {
           db.prepare("UPDATE events SET transcript = ?, transcript_status = ?, updated_at = datetime('now') WHERE id = ?")
             .run(t.transcript, t.status, eventId);
         }
-      } catch (e) {
+      } catch (_) {
         const ev = publicEvent(db.prepare('SELECT * FROM events WHERE id = ?').get(eventId));
         if (!ev) return;
-        const flags = [...new Set([...ev.flags, 'file_download_failed'])];
-        db.prepare("UPDATE events SET flags = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(flags), eventId);
+        const nextFlags = [...new Set([...ev.flags, 'file_download_failed'])];
+        db.prepare("UPDATE events SET flags = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(nextFlags), eventId);
       }
     });
   }

@@ -1,144 +1,86 @@
-# Farzam Bot v2 — clean rebuild spec
+# Farzam Bot v2 — Telegram transport and Muse bridge specification
 
-Goal: a new Telegram bot, built from scratch, that is only a pipe.
-Pip talks to the bot through its own API. The bot never decides finance.
+## Product boundary
 
-## Principle
+- **Farzam Bot v2** is the Telegram transport: authenticated Telegram messages in, agent replies out.
+- **Muse** is the reasoning and orchestration layer. It reads event records through the Pip API and calls the tools it is authorized to use.
+- **MoneyMap** is the business-network system of record. Muse accesses it through the separate MoneyMap MCP gateway.
+- The bot does not contain a MoneyMap service key, does not query MoneyMap directly, and does not make business or financial decisions.
 
-- Bot = Telegram in, Telegram out, nothing else.
-- Pip / ERP = brain: transcription check, amount extraction, classification,
-  registers, ledgers, reports. The bot stores raw events and delivers messages.
-- The old bot stays untouched and running until cutover. The new bot uses a
-  new BotFather token and a new username until it is proven, then the old
-  bot is stopped. Two bots must never poll the same token.
+## Security and persistence rules
 
-## Stack
-
-- Node 18+, Express, same as the Farzam ERP server, so one team owns both.
-- Database: libsql / SQLite locally, Turso in production. The database is
-  the source of truth, not Drive folders.
-- Transport to Telegram: webhook in production, long polling only for local
-  dev. Webhook and polling must never run at the same time.
-- Files: store in object storage or local disk with a stable file id, and
-  mirror a copy to Google Drive only as an archive. Drive is never the queue.
-
-## File tree
-
-```
-farzam-bot-v2/
-  package.json
-  Dockerfile
-  .env.example
-  README.md
-  src/
-    index.js            # entry, starts HTTP server, wires routes
-    config.js           # env only, no secrets in code
-    telegram.js         # thin Bot API client: sendMessage, getFile, download
-    auth.js             # Pip API key check, webhook secret check
-    db.js               # libsql client, migrations
-    routes/
-      webhook.js        # POST /telegram/webhook, ack fast, queue async
-      pip.js            # all /api/pip/* endpoints
-      health.js         # GET /health
-    handlers/
-      updates.js        # normalize a Telegram update into one event
-      grouping.js       # 180s window per sender, one group = one event
-    services/
-      transcribe.js     # Persian voice transcription, Whisper, language fa
-      files.js          # download from Telegram, store, return file id
-      archive.js        # optional Drive mirror, archive only
-  data/
-    schema.sql          # events, employees, deliveries, audit
-  scripts/
-    smoke.mjs           # health + auth + one dry send check
-```
-
-## Database
-
-- `events`: id uuid, telegram_update_id unique, group_id, telegram_chat_id,
-  telegram_user_id, username, kind text/voice/photo/document,
-  raw_text, caption, transcript, transcript_status, file_id, file_path,
-  received_at_iso, date_shamsi, time_tehran, status new/processing/done/needs_review.
-- `employees`: telegram_user_id primary key, name, slug, role, chat_id,
-  active. Unknown senders are stored as unknown and flagged, never accepted
-  silently.
-- `deliveries`: id, event_id, chat_id, text_hash, telegram_message_id,
-  status sent/failed, attempted_at_iso. One row per send attempt.
-- `audit_log`: actor, action, entity, row id, timestamp. Every Pip write
-  and every send is logged.
-- Idempotency: `telegram_update_id` is unique. A duplicate update is
-  ignored. No watermark file, the database holds it.
+1. A Telegram sender must be present in the active `employees` allowlist before a business message can be stored.
+2. First-login access codes are exchanged only for authorization. The code itself is never written to `events`.
+3. Unknown senders, `/start`/`/menu` commands, menu shortcuts and callback queries are control traffic, not business events.
+4. The `processed_updates` table stores only Telegram update IDs and processing timestamps. It contains no message text, code, attachment or personal content. `bot_state` stores the numeric high-water mark used by polling recovery.
+5. Every event stores the trusted employee name and role snapshot in `authorized_name` and `authorized_role`. Telegram display names are not trusted as the employee identity.
+6. Webhook intake fails closed when `TELEGRAM_WEBHOOK_SECRET` is missing or does not match.
+7. Pip can send only to an active, authorized employee chat ID. Unknown or inactive recipients receive HTTP 403.
+8. The Pip API key, Telegram bot token, webhook secret and MoneyMap MCP key are separate credentials. None belongs in source control or application logs.
 
 ## Telegram intake flow
 
 1. Telegram posts an update to `POST /telegram/webhook`.
-2. The bot answers 200 immediately and queues the update.
-3. The worker normalizes it, groups messages from the same sender inside
-   180 seconds into one `group_id`, downloads voice/photo files, transcribes
-   voice in Persian, and inserts one `events` row with status new.
-4. The bot does not extract the amount, does not decide the category, and
-   does not move anything to processed. It only flags: missing text,
-   missing receipt, unknown employee, transcription failed.
-5. Pip polls the Pip API, reads the event, and decides everything else.
+2. The webhook validates Telegram's secret-token header and acknowledges the request.
+3. The handler deduplicates the numeric update ID.
+4. Callback queries and control commands are handled before normal message extraction.
+5. If the sender is not active, the bot checks the one-time access-code map. A valid code creates/activates an employee record using the configured name and role. No event is created for the code.
+6. If the sender is still unknown, the bot asks them to authenticate. No message content is persisted.
+7. Only an authenticated employee's business text or attachment is normalized into an event. Grouping, file storage and voice transcription then run as configured.
+8. The event carries `authorized_name`, `authorized_role`, Telegram sender ID, chat ID, username, Jalali date and Tehran time.
+9. Muse reads the event through the Pip API, processes it and replies through `POST /api/pip/send`.
 
-## Pip API — this is how Pip talks to the bot
+## Database
 
-Base: `<bot>/api/pip`, auth: `Authorization: Bearer <PIP_BOT_API_KEY>`.
-The Pip key is separate from `TELEGRAM_BOT_TOKEN` and from the ERP key.
+### `events`
 
-- `GET /api/pip/health` — bot up, Telegram reachable, database reachable.
-- `GET /api/pip/events?status=new&limit=50` — new events, oldest first.
-  Each event carries raw text, caption, transcript, file ids and file
-  download URLs, sender, chat id, Jalali date and Tehran time.
-- `GET /api/pip/events/:id` — one event with all its files.
-- `GET /api/pip/events/:id/file/:file_id` — download one attached file.
-- `POST /api/pip/events/:id/ack` — Pip marks an event done or needs_review.
-  Body: `{"status": "done" | "needs_review", "note": "..."}`.
-- `POST /api/pip/send` — Pip asks the bot to send a message.
-  Body: `{"chat_id": 123456789, "text": "..."}`. Returns the Telegram
-  message id and a delivery row. One chat per call.
-- `GET /api/pip/employees` and `POST /api/pip/employees` — Pip manages the
-  employee registry. Send needs a numeric `chat_id`, never a username.
-- `GET /api/pip/audit` — latest audit rows.
+Stores authenticated business events only. Important fields:
 
-Rules: every send is logged, a failed send is retried once and then marked
-failed, never retried blindly. A send with an unknown chat id returns 400
-and sends nothing.
+- `telegram_update_id`, `group_id`, `telegram_chat_id`, `telegram_user_id`
+- `username`, `sender_name`, `authorized_name`, `authorized_role`
+- `kind`, `raw_text`, `caption`, `transcript`, `transcript_status`
+- `files`, `message_ids`, `flags`, `status`, `note`
+- `received_at_iso`, `date_shamsi`, `time_tehran`
 
-## What the bot must not do
+### `employees`
 
-- No amount extraction as truth. The old bot mistook `۱۰ گیگ` for an amount.
-  The bot stores raw text only.
-- No Drive folder as a database, no empty record folders, no folder name
-  as an id.
-- No finance decision, no register write, no ledger write. Those live in
-  the ERP and its agent API.
-- No hardcoded token, no token in logs, no token in Drive, no token in chat.
-  `TELEGRAM_BOT_TOKEN`, `PIP_BOT_API_KEY` and `TELEGRAM_WEBHOOK_SECRET`
-  come from environment only.
+The active allowlist: `telegram_user_id`, configured `name`, `role`, `chat_id`, `active`.
 
-## Dates, money, language
+### `processed_updates` and `bot_state`
 
-- Timezone always Asia/Tehran. Dates Jalali, format `۱۴۰۵/۰۹/۰۱`.
-- Money is always integer Rial. The bot never stores Toman.
-- Human text is Persian with Persian digits. File and folder names are
-  safe English only.
+Deduplication and polling cursor only. These tables intentionally store no Telegram message content.
 
-## Deployment
+### `deliveries` and `audit_log`
 
-- One repo, one service, `docker compose up -d` or Vercel/railway with a
-  public HTTPS URL for the webhook.
-- Env: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`,
-  `PIP_BOT_API_KEY`, `DATABASE_URL`, `PORT`, `GROUP_WINDOW_SECONDS=180`.
-- Health check on `GET /health`. Structured JSON logs, no token in logs.
-- To revoke Pip: change `PIP_BOT_API_KEY` and restart. To revoke Telegram:
-  rotate the token in BotFather and update the env.
+Record outbound delivery attempts and operational actions.
 
-## Cutover
+## Pip API
 
-1. Build v2 with a new bot username and token, run it in parallel.
-2. Send test text, voice and receipt to v2, check the Pip API returns
-   them, send one test message back through `POST /api/pip/send`.
-3. Only then stop the old bot, move the token if the username must stay,
-   and point Pip at v2.
-4. Keep the old Drive tree read-only. Do not migrate old folders into v2.
+Base: `<bot>/api/pip`, authenticated with `Authorization: Bearer <PIP_BOT_API_KEY>`.
+
+- `GET /api/pip/health`
+- `GET /api/pip/events?status=new&limit=50`
+- `GET /api/pip/events/:id`
+- `GET /api/pip/events/:id/file/:index`
+- `POST /api/pip/events/:id/ack`
+- `POST /api/pip/send` — only active employee chat IDs
+- `GET /api/pip/employees`, `POST /api/pip/employees`
+- `GET /api/pip/audit`
+
+## MoneyMap and Muse contract
+
+- Muse connects to the MoneyMap MCP endpoint directly using a separate bearer key. The Telegram bot never receives that key.
+- When Muse creates a task from a Telegram event, it should pass the verified event's `telegram_user_id` as `requester_external_id`, the `authorized_name` as `requester_label`, and `requested_channel: "telegram"`.
+- Muse can search the business network, full entity profiles, facts, interactions, sources, market signals and opportunities.
+- Muse can create and claim research tasks, record task results, and propose data changes.
+- Proposed changes remain pending until an owner/admin approves them in the MoneyMap panel. Only then can Muse execute the approved action.
+- In this MVP, all active employees in the bot allowlist share the single `muse.ai` Agent scope. Per-employee MoneyMap permissions and audit attribution are a later hardening step. The bot still preserves the verified employee identity on every event.
+
+See `docs/MONEYMAP_MUSE_BRIDGE.md` for tool names, example flows and setup instructions.
+
+## Deployment and secrets
+
+- Production uses webhook mode and requires `TELEGRAM_WEBHOOK_SECRET`.
+- Local development may use `POLLING=true` only when `WEBHOOK_URL` is empty.
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `PIP_BOT_API_KEY` and the MoneyMap MCP key are independently rotated and stored only in their respective service secret stores.
+- Never put any of these values in Git, logs, documents or Telegram messages.
