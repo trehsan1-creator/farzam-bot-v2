@@ -67,9 +67,7 @@ otherwise transcription is reported as `not_configured`, never guessed.
 npm test
 ```
 
-The smoke test starts the server with a throwaway database and no
-Telegram token, and checks health, Pip auth, webhook intake, duplicate
-suppression, ack, and a send that must fail cleanly.
+The smoke test starts the server with a throwaway database and no Telegram token. It checks webhook-secret enforcement, unauthorized-message privacy, first-login access-code privacy, trusted employee metadata, duplicate suppression, recipient allowlisting and clean send failure.
 
 ## Cutover
 
@@ -78,3 +76,8 @@ suppression, ack, and a send that must fail cleanly.
    `GET /api/pip/events`, send one test message back with `POST /api/pip/send`.
 3. Only then stop the old bot. Two bots must never read the same token.
 4. Keep the old Drive tree read-only. Do not migrate old folders into v2.
+
+
+## MoneyMap and Muse
+
+The bot remains a transport layer. Muse reads authenticated Telegram events through the Pip API and connects to MoneyMap through the separate MoneyMap MCP gateway. The bot must never store the MoneyMap MCP key. See `docs/MONEYMAP_MUSE_BRIDGE.md` for the end-to-end contract.
