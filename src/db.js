@@ -125,7 +125,12 @@ function newId() { return randomUUID(); }
 function claimTelegramUpdate(updateId) {
   if (!Number.isInteger(updateId)) return false;
   const result = db.prepare(
-    "INSERT INTO processed_updates (telegram_update_id, status) VALUES (?, 'processing') ON CONFLICT(telegram_update_id) DO NOTHING"
+    `INSERT INTO processed_updates (telegram_update_id, status, processed_at)
+     VALUES (?, 'processing', datetime('now'))
+     ON CONFLICT(telegram_update_id) DO UPDATE SET
+       status = 'processing', processed_at = datetime('now')
+     WHERE processed_updates.status = 'processing'
+       AND processed_updates.processed_at < datetime('now', '-2 minutes')`
   ).run(updateId);
   return Number(result.changes || 0) === 1;
 }
