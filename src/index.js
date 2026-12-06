@@ -21,11 +21,15 @@ if (require.main === module) {
   app.listen(config.port, async () => {
     console.log(`Farzam Bot v2 running at http://localhost:${config.port}`);
     if (config.webhookUrl && config.telegramToken) {
-      try {
-        await telegram.call('setWebhook', { url: config.webhookUrl, secret_token: config.webhookSecret || undefined });
-        await telegram.setMyCommands([{ command: 'start', description: 'شروع و ورود به دستیار' }, { command: 'menu', description: 'نمایش منوی اصلی' }]);
-        console.log('[telegram] webhook set:', config.webhookUrl);
-      } catch (e) { console.error('[telegram] setWebhook failed:', e.message); }
+      if (!config.webhookSecret) {
+        console.error('[telegram] WEBHOOK_URL is set but TELEGRAM_WEBHOOK_SECRET is missing; webhook was not registered');
+      } else {
+        try {
+          await telegram.call('setWebhook', { url: config.webhookUrl, secret_token: config.webhookSecret });
+          await telegram.setMyCommands([{ command: 'start', description: 'شروع و ورود به دستیار' }, { command: 'menu', description: 'نمایش منوی اصلی' }]);
+          console.log('[telegram] webhook set:', config.webhookUrl);
+        } catch (e) { console.error('[telegram] setWebhook failed:', e.message); }
+      }
     } else if (config.polling && config.telegramToken) {
       startPolling().catch((e) => console.error('[polling] failed:', e.message));
     } else {
