@@ -83,7 +83,7 @@ try {
   // The first-login access code authorizes the user but is never stored as an event.
   const firstLogin = await postUpdate({
     update_id: 900002,
-    message: { message_id: 12, from: { id: 123, first_name: 'QA Test' }, chat: { id: 123 }, text: 'qa-code-2026' },
+    message: { message_id: 12, from: { id: 123, first_name: 'Untrusted Telegram Display' }, chat: { id: 123 }, text: 'qa-code-2026' },
   });
   check('first-login access code webhook is acknowledged', firstLogin.status === 200);
   await sleep();
@@ -96,7 +96,7 @@ try {
   // Authenticated free text is persisted with the verified employee context.
   const message = {
     update_id: 900003,
-    message: { message_id: 13, from: { id: 123, first_name: 'QA Test' }, chat: { id: 123 }, text: 'سؤال آزمایشی درباره شبکه تجاری' },
+    message: { message_id: 13, from: { id: 123, first_name: 'Untrusted Telegram Display' }, chat: { id: 123 }, text: 'سؤال آزمایشی درباره شبکه تجاری' },
   };
   const accepted = await postUpdate(message);
   check('authorized message webhook is acknowledged', accepted.status === 200);
@@ -105,7 +105,7 @@ try {
   check('authorized webhook created one event', events1.status === 200 && events1.json.length === 1, JSON.stringify(events1.json));
   const ev = events1.json[0];
   check('event keeps raw text only', ev && ev.raw_text === 'سؤال آزمایشی درباره شبکه تجاری');
-  check('event includes trusted employee name', ev && ev.authorized_name === 'QA Test', ev && ev.authorized_name);
+  check('event uses configured employee name, not Telegram display name', ev && ev.authorized_name === 'QA Test', ev && ev.authorized_name);
   check('event includes trusted employee role', ev && ev.authorized_role === 'admin', ev && ev.authorized_role);
   check('event has Jalali date', Boolean(ev && ev.date_shamsi));
 
@@ -117,7 +117,7 @@ try {
   // Commands and callbacks are control traffic, not business events.
   await postUpdate({
     update_id: 900004,
-    message: { message_id: 14, from: { id: 123, first_name: 'QA Test' }, chat: { id: 123 }, text: '/start' },
+    message: { message_id: 14, from: { id: 123, first_name: 'Untrusted Telegram Display' }, chat: { id: 123 }, text: '/start' },
   });
   await postUpdate({
     update_id: 900005,
