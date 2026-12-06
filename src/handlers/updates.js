@@ -9,8 +9,9 @@ const filesService = require('../services/files');
 const { transcribeVoice } = require('../services/transcribe');
 
 function extractMessage(update) {
-  const msg = update.message || update.edited_message || {};
-  const from = msg.from || {};
+  const callback = update.callback_query || null;
+  const msg = update.message || update.edited_message || (callback && callback.message) || {};
+  const from = (callback && callback.from) || msg.from || {};
   const chat = msg.chat || {};
   let kind = 'text';
   let fileId = null;
@@ -47,7 +48,6 @@ async function handleUpdate(update) {
   let eventId;
   if (existing) {
     const ev = publicEvent(existing);
-    const files = ev.files;
     const messageIds = ev.message_ids;
     if (m.messageId && messageIds.includes(m.messageId)) return { ok: true, duplicate: true, event_id: ev.id };
     if (m.messageId && !messageIds.includes(m.messageId)) messageIds.push(m.messageId);
