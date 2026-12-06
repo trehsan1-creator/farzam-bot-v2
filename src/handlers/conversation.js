@@ -72,7 +72,7 @@ async function processConversation(update) {
   if (!existing) {
     const entry = accessEntries().find(x => x.code === text);
     if (entry) {
-      const saved = upsertEmployee(m.userId, m.chatId, m.senderName || entry.name, entry.role);
+      const saved = upsertEmployee(m.userId, m.chatId, entry.name, entry.role);
       await send(m.chatId, ui.authSuccess(saved.name), { reply_markup: ui.mainMenu() });
       return { ok: true, authorized: true, first_login: true };
     }
