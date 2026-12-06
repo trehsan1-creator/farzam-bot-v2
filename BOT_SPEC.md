@@ -73,9 +73,7 @@ farzam-bot-v2/
 
 1. Telegram posts an update to `POST /telegram/webhook`.
 2. The bot answers 200 immediately and queues the update.
-3. The worker normalizes it, groups messages from the same sender inside
-   180 seconds into one `group_id`, downloads voice/photo files, transcribes
-   voice in Persian, and inserts one `events` row with status new.
+3. The worker first authenticates the sender against the active employee allowlist. Unknown senders, `/start`/`/menu` commands and access-code messages are never inserted into `events`.\n4. For an authorized business message, the worker normalizes it, groups messages from the same sender inside 180 seconds into one `group_id`, downloads voice/photo files, transcribes voice in Persian, and inserts one `events` row with status new plus trusted `authorized_name` and `authorized_role` snapshots.
 4. The bot does not extract the amount, does not decide the category, and
    does not move anything to processed. It only flags: missing text,
    missing receipt, unknown employee, transcription failed.
@@ -102,8 +100,7 @@ The Pip key is separate from `TELEGRAM_BOT_TOKEN` and from the ERP key.
 - `GET /api/pip/audit` — latest audit rows.
 
 Rules: every send is logged, a failed send is retried once and then marked
-failed, never retried blindly. A send with an unknown chat id returns 400
-and sends nothing.
+failed, never retried blindly. A send with an unknown or inactive employee chat id returns 403 and sends nothing. Webhook requests without the configured secret are rejected.
 
 ## What the bot must not do
 
